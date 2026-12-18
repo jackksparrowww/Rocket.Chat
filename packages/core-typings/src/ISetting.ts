@@ -105,6 +105,8 @@ export interface ISettingBase extends IRocketChatRecord {
 	readonly?: boolean; // todo: remove
 	alert?: string; // todo: check if this is still used
 	private?: boolean; // todo: remove
+	minValue?: number;
+	maxValue?: number;
 }
 
 export interface ISettingGroup {
