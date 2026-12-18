@@ -5,6 +5,7 @@ import { ProgressStep } from '../../../lib/importer/ImporterProgressStep';
 import { Importers } from '../../lib/import';
 import { RocketChatImportFileInstance } from '../../lib/import/startup/store';
 import { RocketChatFile } from '../../lib/media/file';
+import { sanitizeFileName } from '../../lib/media/file/functions/sanitizeFileName';
 
 export const executeUploadImportFile = async (
 	userId: IUser['_id'],
@@ -28,7 +29,7 @@ export const executeUploadImportFile = async (
 
 	const date = new Date();
 	const dateStr = `${date.getUTCFullYear()}${date.getUTCMonth()}${date.getUTCDate()}${date.getUTCHours()}${date.getUTCMinutes()}${date.getUTCSeconds()}`;
-	const newFileName = `${dateStr}_${userId}_${fileName}`;
+	const newFileName = `${dateStr}_${userId}_${sanitizeFileName(fileName)}`;
 
 	// Store the file name and content type on the imports collection
 	await instance.startFileUpload(newFileName, contentType);

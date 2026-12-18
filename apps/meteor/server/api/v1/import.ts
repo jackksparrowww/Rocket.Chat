@@ -77,6 +77,7 @@ API.v1.post(
 ### Changelog
 | Version      | Description |
 | ---------------- | ------------|
+|9.2.0           | The \`fileName\` parameter is validated against \`^[a-zA-Z0-9._-]+$\` and limited to 255 characters; names containing path separators or traversal segments are rejected.       |
 |3.0.0            | Added       |`,
 		examples: {
 			body: {

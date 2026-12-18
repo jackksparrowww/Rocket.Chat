@@ -18,6 +18,9 @@ const UploadImportFileParamsPostSchema = {
 		},
 		fileName: {
 			type: 'string',
+			minLength: 1,
+			maxLength: 255,
+			pattern: '^[a-zA-Z0-9._-]+$',
 		},
 		importerKey: {
 			type: 'string',
