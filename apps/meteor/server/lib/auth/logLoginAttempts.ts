@@ -8,8 +8,10 @@ export const logFailedLoginAttempts = (login: ILoginAttempt): void => {
 	}
 
 	let user = 'unknown';
-	if (login.methodArguments[0]?.user?.username && settings.get('Login_Logs_Username')) {
-		user = login.methodArguments[0]?.user?.username;
+	const firstArg = login.methodArguments[0];
+	const argUsername = typeof firstArg === 'string' ? undefined : firstArg?.user?.username;
+	if (argUsername && settings.get('Login_Logs_Username')) {
+		user = argUsername;
 	}
 	const { connection } = login;
 	let { clientAddress } = connection;
