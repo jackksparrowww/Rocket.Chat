@@ -61,9 +61,7 @@ export const validators: OmnichannelRoomAccessValidator[] = [
 				{
 					$and: [{ defaultAgent: { $exists: true } }, { 'defaultAgent.agentId': user._id }],
 				},
-				{
-					...(departmentIds && departmentIds.length > 0 && { department: { $in: departmentIds } }),
-				},
+				...(departmentIds && departmentIds.length > 0 ? [{ department: { $in: departmentIds } }] : []),
 				{
 					department: { $exists: false }, // No department == public queue
 				},
