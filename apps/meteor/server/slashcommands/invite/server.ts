@@ -149,7 +149,13 @@ slashCommands.add({
 								msg: i18n.t(error, { lng: settings.get('Language') || 'en' }),
 							});
 						}
+						return;
 					}
+
+					logger.error({ msg: 'Failed to invite user to room', err: e, rid: message.rid, uid: userId });
+					void api.broadcast('notify.ephemeralMessage', userId, message.rid, {
+						msg: i18n.t('Error_something_went_wrong', { lng: settings.get('Language') || 'en' }),
+					});
 				}
 			}),
 		);
