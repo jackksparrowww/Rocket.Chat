@@ -30,7 +30,7 @@ import {
 	updateChatDepartment,
 	allowAgentSkipQueue,
 } from './Helper';
-import { afterTakeInquiry, beforeDelegateAgent } from './hooks';
+import { afterInquiryQueued, afterTakeInquiry, beforeDelegateAgent } from './hooks';
 
 const logger = new Logger('RoutingManager');
 
@@ -211,6 +211,7 @@ export const RoutingManager: Routing = {
 			const queuedInquiry = await LivechatInquiry.queueInquiry(inquiry._id, room.lastMessage, defaultAgent);
 			if (queuedInquiry) {
 				inquiry = queuedInquiry;
+				await afterInquiryQueued(inquiry);
 				void notifyOnLivechatInquiryChanged(inquiry, 'updated', {
 					status: LivechatInquiryStatus.QUEUED,
 					queuedAt: new Date(),
