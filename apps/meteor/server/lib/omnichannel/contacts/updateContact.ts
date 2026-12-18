@@ -74,8 +74,10 @@ export async function updateContact(params: UpdateContactParams): Promise<ILivec
 
 	const set = {
 		...(name !== undefined && { name }),
-		...(emails && { emails: emails?.map((address) => ({ address })) }),
-		...(phones && { phones: phones?.map((phoneNumber) => ({ phoneNumber })) }),
+		...(emails && { emails: emails?.map((address) => ({ address: address.trim() })).filter(({ address }) => Boolean(address)) }),
+		...(phones && {
+			phones: phones?.map((phoneNumber) => ({ phoneNumber: phoneNumber.trim() })).filter(({ phoneNumber }) => Boolean(phoneNumber)),
+		}),
 		...(contactManager && { contactManager }),
 		...(channels && { channels }),
 		...(customFieldsToUpdate && { customFields: customFieldsToUpdate }),
