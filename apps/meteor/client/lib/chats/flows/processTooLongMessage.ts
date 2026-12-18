@@ -32,10 +32,13 @@ export const processTooLongMessage = async (chat: ChatAPI, { msg }: Pick<IMessag
 				lastModified: Date.now(),
 			});
 
-			chat.composer?.clear();
 			imperativeModal.close();
-			await chat.flows.uploadFiles({ files: [file] });
-
+			const uploaded = await chat.flows.uploadFiles({ files: [file] }).catch(() => false);
+			if (uploaded) {
+				chat.composer?.clear();
+			} else {
+				chat.composer?.setText(msg);
+			}
 			resolve();
 		};
 
