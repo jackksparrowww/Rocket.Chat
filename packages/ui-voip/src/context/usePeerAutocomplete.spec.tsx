@@ -1,5 +1,7 @@
 import { UserStatus } from '@rocket.chat/core-typings';
+import type { MediaSignalingSession } from '@rocket.chat/media-signaling';
 import { mockAppRoot } from '@rocket.chat/mock-providers';
+import { QueryClient } from '@tanstack/react-query';
 import { renderHook, waitFor, act } from '@testing-library/react';
 
 import type { PeerAutocompleteOptions } from '../components';
@@ -335,6 +337,149 @@ describe('hook', () => {
 			await waitFor(() => {
 				expect(mockOnSelectPeer).not.toHaveBeenCalled();
 			});
+		});
+	});
+
+	describe('cross-call cache isolation', () => {
+		it('does not serve cached options from a previous call when the call context changes', async () => {
+			const sharedQueryClient = new QueryClient({
+				defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+			});
+
+			const instance1 = {
+				getState: () => ({
+					confirmed: true as const,
+					callId: 'call-1',
+					remoteParticipant: { contact: { type: 'user', id: 'userA-id', username: 'userA', sipExtension: '100' } },
+				}),
+				on: () => () => undefined,
+			} as unknown as MediaSignalingSession;
+
+			const instance2 = {
+				getState: () => ({
+					confirmed: true as const,
+					callId: 'call-2',
+					remoteParticipant: { contact: { type: 'user', id: 'userC-id', username: 'userC', sipExtension: '102' } },
+				}),
+				on: () => () => undefined,
+			} as unknown as MediaSignalingSession;
+
+			const call1Options: PeerAutocompleteOptions[] = [
+				{ value: 'userA-id', label: 'User A', avatarUrl: '' },
+				{ value: 'userB-id', label: 'User B', avatarUrl: '' },
+				{ value: 'userC-id', label: 'User C', avatarUrl: '' },
+			];
+			const call2Options: PeerAutocompleteOptions[] = [
+				{ value: 'userA-id', label: 'User A', avatarUrl: '' },
+				{ value: 'userB-id', label: 'User B', avatarUrl: '' },
+			];
+
+			const buildWrapper = (instance: MediaSignalingSession, getOptions: (filter: string) => Promise<PeerAutocompleteOptions[]>) =>
+				mockAppRoot()
+					.withQueryClient(sharedQueryClient)
+					.wrap((children) => (
+						<MockedInstanceProvider instance={instance} getAutocompleteOptions={getOptions}>
+							{children}
+						</MockedInstanceProvider>
+					))
+					.build();
+
+			// --- Call context 1: fetch and cache options including user C ---
+			mockGetAutocompleteOptions.mockResolvedValue(call1Options);
+
+			const { result: result1, unmount } = renderHook(() => usePeerAutocomplete(mockOnSelectPeer, undefined), {
+				wrapper: buildWrapper(instance1, mockGetAutocompleteOptions),
+			});
+
+			await waitFor(() => {
+				expect(result1.current.options).toEqual(call1Options);
+			});
+
+			// The shared QueryClient now holds call1Options under the call-1 context key.
+			unmount();
+
+			// --- Call context 2: different call, peer is user C ---
+			// Hold the refetch pending so we can assert the synchronous initial state.
+			let resolveCall2Fetch!: (value: PeerAutocompleteOptions[]) => void;
+			mockGetAutocompleteOptions.mockReturnValueOnce(
+				new Promise<PeerAutocompleteOptions[]>((resolve) => {
+					resolveCall2Fetch = resolve;
+				}),
+			);
+
+			const { result: result2 } = renderHook(() => usePeerAutocomplete(mockOnSelectPeer, undefined), {
+				wrapper: buildWrapper(instance2, mockGetAutocompleteOptions),
+			});
+
+			// CRITICAL: options must NOT be the stale call1Options (which included userC-id, the
+			// current call's peer). With the fix, the query key includes the call context, so this
+			// is a cache miss and initialData: [] is served — no self-transfer is possible.
+			expect(result2.current.options).toEqual([]);
+
+			// Resolve the background fetch and confirm the correct option set arrives.
+			await act(async () => {
+				resolveCall2Fetch(call2Options);
+			});
+
+			await waitFor(() => {
+				expect(result2.current.options).toEqual(call2Options);
+			});
+
+			sharedQueryClient.clear();
+		});
+
+		it('serves cached options when remounting with the same call context', async () => {
+			const sharedQueryClient = new QueryClient({
+				defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+			});
+
+			const instance1 = {
+				getState: () => ({
+					confirmed: true as const,
+					callId: 'call-1',
+					remoteParticipant: { contact: { type: 'user', id: 'userA-id', username: 'userA', sipExtension: '100' } },
+				}),
+				on: () => () => undefined,
+			} as unknown as MediaSignalingSession;
+
+			const call1Options: PeerAutocompleteOptions[] = [
+				{ value: 'userA-id', label: 'User A', avatarUrl: '' },
+				{ value: 'userB-id', label: 'User B', avatarUrl: '' },
+			];
+
+			const buildWrapper = (instance: MediaSignalingSession, getOptions: (filter: string) => Promise<PeerAutocompleteOptions[]>) =>
+				mockAppRoot()
+					.withQueryClient(sharedQueryClient)
+					.wrap((children) => (
+						<MockedInstanceProvider instance={instance} getAutocompleteOptions={getOptions}>
+							{children}
+						</MockedInstanceProvider>
+					))
+					.build();
+
+			// --- Mount 1: fetch and cache options for call-1 ---
+			mockGetAutocompleteOptions.mockResolvedValue(call1Options);
+
+			const { result: result1, unmount } = renderHook(() => usePeerAutocomplete(mockOnSelectPeer, undefined), {
+				wrapper: buildWrapper(instance1, mockGetAutocompleteOptions),
+			});
+
+			await waitFor(() => {
+				expect(result1.current.options).toEqual(call1Options);
+			});
+
+			unmount();
+
+			// --- Mount 2: same call context → cached data should be served immediately ---
+			const { result: result2 } = renderHook(() => usePeerAutocomplete(mockOnSelectPeer, undefined), {
+				wrapper: buildWrapper(instance1, mockGetAutocompleteOptions),
+			});
+
+			// Same call context → cache hit → stale-but-correct options served synchronously.
+			// (A background refetch may fire, but the cached data is correct for this context.)
+			expect(result2.current.options).toEqual(call1Options);
+
+			sharedQueryClient.clear();
 		});
 	});
 });
