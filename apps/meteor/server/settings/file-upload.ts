@@ -1,4 +1,5 @@
 import { settingsRegistry } from '.';
+import { MAX_URL_EXPIRY_TIME_SPAN_SECONDS, MIN_URL_EXPIRY_TIME_SPAN_SECONDS } from '../lib/media/file-upload/lib/urlExpiry';
 
 export const createFileUploadSettings = () =>
 	settingsRegistry.addGroup('FileUpload', async function () {
@@ -182,6 +183,8 @@ export const createFileUploadSettings = () =>
 					_id: 'FileUpload_Storage_Type',
 					value: 'AmazonS3',
 				},
+				minValue: MIN_URL_EXPIRY_TIME_SPAN_SECONDS,
+				maxValue: MAX_URL_EXPIRY_TIME_SPAN_SECONDS,
 				i18nDescription: 'FileUpload_S3_URLExpiryTimeSpan_Description',
 			});
 			await this.add('FileUpload_S3_Proxy_Avatars', false, {
@@ -254,6 +257,8 @@ export const createFileUploadSettings = () =>
 					_id: 'FileUpload_Storage_Type',
 					value: 'GoogleCloudStorage',
 				},
+				minValue: MIN_URL_EXPIRY_TIME_SPAN_SECONDS,
+				maxValue: MAX_URL_EXPIRY_TIME_SPAN_SECONDS,
 				i18nDescription: 'FileUpload_GoogleStorage_URLExpiryTimeSpan_Description',
 			});
 
