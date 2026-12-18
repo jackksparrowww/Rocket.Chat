@@ -222,4 +222,26 @@ describe('/invite', () => {
 		sinon.assert.calledTwice(addUsers);
 		sinon.assert.calledWithExactly(addUsers, 'actor', { rid: 'current-room', users: ['carol'] }, actor);
 	});
+
+	it('logs and reports a generic failure for an unknown error shape (e.g. a plain Error) instead of swallowing it', async () => {
+		toArray.resolves([bob, carol]);
+		const error = new Error('Room is federated but its not native implementation');
+		addUsers.onFirstCall().rejects(error);
+		slashCommand.settings.get.withArgs('Language').returns('pt');
+		await slashCommand.runCommand('invite', { params: '@bob @carol' });
+		slashCommand.expectTranslatedFeedback('Error_something_went_wrong');
+		expect(slashCommand.translate.firstCall.args[1]).to.deep.equal({ lng: 'pt' });
+		sinon.assert.calledOnceWithExactly(broadcast, 'notify.ephemeralMessage', 'actor', 'current-room', {
+			msg: 'translated:Error_something_went_wrong',
+		});
+		sinon.assert.calledOnceWithExactly(slashCommand.logger.error, {
+			msg: 'Failed to invite user to room',
+			err: error,
+			rid: 'current-room',
+			uid: 'actor',
+		});
+
+		sinon.assert.calledTwice(addUsers);
+		sinon.assert.calledWithExactly(addUsers, 'actor', { rid: 'current-room', users: ['carol'] }, actor);
+	});
 });
