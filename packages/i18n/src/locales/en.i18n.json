@@ -7966,6 +7966,7 @@
   "You_can_use_webhooks_to_easily_integrate_livechat_with_your_CRM": "You can use webhooks to easily integrate omnichannel with your CRM.",
   "You_cannot_add_external_users_to_non_federated_room": "You cannot add external users to a non-federated room",
   "You_cant_leave_a_livechat_room_Please_use_the_close_button": "You can't leave a omnichannel room. Please, use the close button.",
+  "You_cant_send_unencrypted_files_in_an_encrypted_room": "You can't send unencrypted files in an encrypted room",
   "You_cant_take_chats_offline": "You cannot take new conversations because you're offline",
   "You_cant_take_chats_unavailable": "You cannot take new conversations because you're unavailable",
   "You_cant_upload_more_than__count__files": {

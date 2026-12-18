@@ -9,7 +9,7 @@ import type { ChatAPI } from '../ChatAPI';
 export const uploadFiles = async (
 	chat: ChatAPI,
 	{ files, resetFileInput }: { files: readonly File[]; resetFileInput?: () => void },
-): Promise<void> => {
+): Promise<boolean> => {
 	const uploadsStore = chat.composer?.uploads;
 	if (!uploadsStore) {
 		throw new Error('No uploads store found in composer');
@@ -17,22 +17,24 @@ export const uploadFiles = async (
 
 	const mergedFilesLength = files.length + uploadsStore.get().length;
 	if (mergedFilesLength > MAX_MULTIPLE_UPLOADED_FILES) {
-		return dispatchToastMessage({
+		dispatchToastMessage({
 			type: 'error',
 			message: t('You_cant_upload_more_than__count__files', { count: MAX_MULTIPLE_UPLOADED_FILES }),
 		});
+		return false;
 	}
 
 	const room = await chat.data.getRoom();
 
 	if (room.encrypted && !settings.peek('E2E_Allow_Unencrypted_Messages') && !settings.peek('E2E_Enable_Encrypt_Files')) {
-		return dispatchToastMessage({
+		dispatchToastMessage({
 			type: 'error',
 			message: t('You_cant_send_unencrypted_files_in_an_encrypted_room'),
 		});
+		return false;
 	}
 
-	const uploadFile = async (file: File) => {
+	const uploadFile = async (file: File): Promise<boolean> => {
 		Object.defineProperty(file, 'name', {
 			writable: true,
 			value: file.name,
@@ -42,7 +44,7 @@ export const uploadFiles = async (
 
 		if (!e2eRoom || !settings.peek('E2E_Enable_Encrypt_Files')) {
 			await uploadsStore.send(file);
-			return;
+			return true;
 		}
 
 		// Measured while the bytes are at hand: a file restored in the composer later has none.
@@ -56,7 +58,7 @@ export const uploadFiles = async (
 				type: 'error',
 				message: t('Error_encrypting_file'),
 			});
-			return;
+			return false;
 		}
 
 		const fileContentData = {
@@ -78,13 +80,15 @@ export const uploadFiles = async (
 		};
 
 		await uploadsStore.send(encryptedFile.file, { rawFile: file, fileContent, encryptedFile, imageDimensions });
+		return true;
 	};
 
 	resetFileInput?.();
 	chat?.action.performContinuously('uploading');
 
 	try {
-		await Promise.allSettled(files.map((file) => uploadFile(file)));
+		const results = await Promise.allSettled(files.map((file) => uploadFile(file)));
+		return results.every((result) => result.status === 'fulfilled' && result.value);
 	} finally {
 		chat.composer?.focus();
 	}
