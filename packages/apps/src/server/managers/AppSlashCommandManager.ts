@@ -306,8 +306,14 @@ export class AppSlashCommandManager {
 			this.appsTouchedCommands.get(appId).forEach((cmd) => {
 				// @NOTE this "restore" method isn't present in the bridge
 				// this.bridge.doRestoreCommand(cmd, appId);
-				this.modifiedCommands.get(cmd).isRegistered = false;
-				this.modifiedCommands.delete(cmd);
+				// Some commands are only enabled or disabled by the App, in which case
+				// there is no entry in the modifiedCommands map to restore, so only
+				// unmark the commands which were actually modified.
+				const modified = this.modifiedCommands.get(cmd);
+				if (modified) {
+					modified.isRegistered = false;
+					this.modifiedCommands.delete(cmd);
+				}
 				this.touchedCommandsToApps.delete(cmd);
 			});
 

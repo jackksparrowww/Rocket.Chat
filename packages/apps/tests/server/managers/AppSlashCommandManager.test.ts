@@ -351,6 +351,60 @@ describe('AppSlashCommandManager', () => {
 		await assert.doesNotReject(() => ascm.unregisterCommands('non-existant'));
 		await assert.doesNotReject(() => ascm.unregisterCommands('testing'));
 		assert.strictEqual(doUnregisterCommandSpy.mock.calls.length, 1);
+		// Ensure the modified command was cleaned up and the app's touched commands were released
+		assert.strictEqual((ascm as any).modifiedCommands.size, 0);
+		assert.strictEqual((ascm as any).touchedCommandsToApps.has('it-exists'), false);
+		assert.strictEqual((ascm as any).touchedCommandsToApps.has('command'), false);
+		assert.strictEqual((ascm as any).appsTouchedCommands.has('testing'), false);
+		// The system command should be available for another app to touch again
+		assert.strictEqual(ascm.canCommandBeTouchedBy('another-app', 'it-exists'), true);
+	});
+
+	it('unregisterCommands after disabling a system command does not throw', async () => {
+		// Regression: an app that only disables a system slash command never creates a
+		// modifiedCommands entry, so unregisterCommands used to crash with
+		// "Cannot set properties of undefined (setting 'isRegistered')" during uninstall/update.
+		setupMocks();
+		const ascm = new AppSlashCommandManager(mockManager);
+		const doDisableCommandSpy = (mockBridges.getCommandBridge() as any).doDisableCommand;
+
+		await assert.doesNotReject(() => ascm.disableCommand('testing', 'it-exists'));
+		assert.strictEqual(doDisableCommandSpy.mock.calls.length, 1);
+
+		// Sanity: the disable path recorded the touch but never registered a modified entry
+		assert.strictEqual((ascm as any).appsTouchedCommands.has('testing'), true);
+		assert.strictEqual((ascm as any).modifiedCommands.has('it-exists'), false);
+
+		await assert.doesNotReject(() => ascm.unregisterCommands('testing'));
+
+		// All internal bookkeeping for the app and the system command must be released
+		assert.strictEqual((ascm as any).appsTouchedCommands.has('testing'), false);
+		assert.strictEqual((ascm as any).touchedCommandsToApps.has('it-exists'), false);
+		assert.strictEqual((ascm as any).modifiedCommands.size, 0);
+		// The system command must become available again so a re-install / re-touch works
+		assert.strictEqual(ascm.canCommandBeTouchedBy('testing', 'it-exists'), true);
+		assert.strictEqual(ascm.canCommandBeTouchedBy('another-app', 'it-exists'), true);
+	});
+
+	it('unregisterCommands after enabling a system command does not throw', async () => {
+		// Regression: enableCommand mirrors disableCommand and also skips modifiedCommands,
+		// so unregisterCommands would crash on the enable-only path too.
+		setupMocks();
+		const ascm = new AppSlashCommandManager(mockManager);
+		const doEnableCommandSpy = (mockBridges.getCommandBridge() as any).doEnableCommand;
+
+		await assert.doesNotReject(() => ascm.enableCommand('testing', 'it-exists'));
+		assert.strictEqual(doEnableCommandSpy.mock.calls.length, 1);
+
+		assert.strictEqual((ascm as any).appsTouchedCommands.has('testing'), true);
+		assert.strictEqual((ascm as any).modifiedCommands.has('it-exists'), false);
+
+		await assert.doesNotReject(() => ascm.unregisterCommands('testing'));
+
+		assert.strictEqual((ascm as any).appsTouchedCommands.has('testing'), false);
+		assert.strictEqual((ascm as any).touchedCommandsToApps.has('it-exists'), false);
+		assert.strictEqual((ascm as any).modifiedCommands.size, 0);
+		assert.strictEqual(ascm.canCommandBeTouchedBy('another-app', 'it-exists'), true);
 	});
 
 	it('executeCommands', async () => {
