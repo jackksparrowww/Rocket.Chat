@@ -18,7 +18,10 @@ interface IMethodArgument {
 interface ILoginAttemptBase {
 	type: string;
 	methodName: string;
-	methodArguments: IMethodArgument[];
+	// Meteor's built-in `resetPassword`/`verifyEmail` DDP methods pass positional
+	// arguments whose first item is a plain string token (e.g. `[token, password]`
+	// or `[token]`), so items are not guaranteed to be objects.
+	methodArguments: (IMethodArgument | string)[];
 	connection: IMethodConnection;
 	error?: ClientSafeError;
 }
@@ -97,7 +100,11 @@ const loginAttemptSchema = {
 		methodName: { type: 'string' },
 		methodArguments: {
 			type: 'array',
-			items: methodArgumentSchema,
+			// Accept either a structured method argument (validated above for
+			// injection-hardening) or a plain string token, which is what Meteor's
+			// built-in `resetPassword`/`verifyEmail` methods pass as their first
+			// positional argument.
+			items: { anyOf: [methodArgumentSchema, { type: 'string' }] },
 			minItems: 1,
 		},
 		connection: {

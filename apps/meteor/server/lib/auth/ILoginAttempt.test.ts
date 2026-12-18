@@ -50,6 +50,34 @@ describe('isLoginAttempt', () => {
 		it('accepts extra properties on methodArguments', () => {
 			expect(isLoginAttempt(attempt({ ldap: true, ldapOptions: { foo: 'bar' }, saml: true }))).to.be.true;
 		});
+
+		it('accepts a resetPassword attempt with positional [token, password] arguments', () => {
+			expect(
+				isLoginAttempt(
+					attempt(
+						{},
+						{
+							methodName: 'resetPassword',
+							methodArguments: ['reset-token', { digest: 'abc123', algorithm: 'sha-256' }],
+						},
+					),
+				),
+			).to.be.true;
+		});
+
+		it('accepts a verifyEmail attempt with positional [token] arguments', () => {
+			expect(
+				isLoginAttempt(
+					attempt(
+						{},
+						{
+							methodName: 'verifyEmail',
+							methodArguments: ['verify-token'],
+						},
+					),
+				),
+			).to.be.true;
+		});
 	});
 
 	describe('injection payloads', () => {
@@ -83,6 +111,20 @@ describe('isLoginAttempt', () => {
 
 		it('rejects extra properties on the CAS sub-object', () => {
 			expect(isLoginAttempt(attempt({ cas: { credentialToken: 'abc', $where: '1' } }, { type: 'cas' }))).to.be.false;
+		});
+
+		it('rejects a $regex operator on an object item even when string tokens are allowed', () => {
+			expect(
+				isLoginAttempt(
+					attempt(
+						{},
+						{
+							methodName: 'resetPassword',
+							methodArguments: ['reset-token', { user: { username: { $regex: '.*' } } }],
+						},
+					),
+				),
+			).to.be.false;
 		});
 	});
 

@@ -27,7 +27,7 @@ callbacks.add(
 		}
 
 		const [loginArgs] = login.methodArguments;
-		const { totp } = loginArgs;
+		const { totp } = typeof loginArgs === 'object' ? loginArgs : {};
 
 		await checkCodeForUser({
 			user: login.user,

@@ -11,6 +11,11 @@ import type { ILoginAttempt } from './ILoginAttempt';
 
 const logger = new Logger('LoginProtection');
 
+const methodArgumentUsername = (login: ILoginAttempt): string | undefined => {
+	const firstArg = login.methodArguments[0];
+	return typeof firstArg === 'string' ? undefined : firstArg?.user?.username;
+};
+
 const notifyFailedLogin = async (ipOrUsername: string, blockedUntil: Date, failedAttempts: number): Promise<void> => {
 	const channelToNotify = settings.get<string>('Block_Multiple_Failed_Logins_Notify_Failed_Channel');
 
@@ -100,7 +105,7 @@ export const isValidAttemptByUser = async (login: ILoginAttempt): Promise<boolea
 		return true;
 	}
 
-	const loginUsername = login.methodArguments[0].user?.username;
+	const loginUsername = methodArgumentUsername(login);
 	if (!loginUsername) {
 		return true;
 	}
@@ -147,7 +152,7 @@ export const isValidAttemptByUser = async (login: ILoginAttempt): Promise<boolea
 export const saveFailedLoginAttempts = async (login: ILoginAttempt): Promise<void> => {
 	const user: IServerEvent['u'] = {
 		_id: login.user?._id,
-		username: login.user?.username || login.methodArguments[0].user?.username,
+		username: login.user?.username || methodArgumentUsername(login),
 	};
 
 	await ServerEvents.insertOne({
@@ -161,7 +166,7 @@ export const saveFailedLoginAttempts = async (login: ILoginAttempt): Promise<voi
 export const saveSuccessfulLogin = async (login: ILoginAttempt): Promise<void> => {
 	const user: IServerEvent['u'] = {
 		_id: login.user?._id,
-		username: login.user?.username || login.methodArguments[0].user?.username,
+		username: login.user?.username || methodArgumentUsername(login),
 	};
 
 	await ServerEvents.insertOne({
