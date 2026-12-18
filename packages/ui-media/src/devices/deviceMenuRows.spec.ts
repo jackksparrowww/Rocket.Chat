@@ -39,6 +39,43 @@ describe('selectedDevice', () => {
 	it('is nothing when the chosen device is gone', () => {
 		expect(selectedDevice(rows, 'gone')).toBeUndefined();
 	});
+
+	// Firefox and Safari's microphone enumerate no `default` alias row, so `default` shares no group; the menu's
+	// first concrete row is the browser's own default, whose id arrival leaves opaque.
+	it("falls back to the first row when `default` matches no row, as on Firefox/Safari's enumeration", () => {
+		const firefox = deviceMenuRows([device('opaque-1', 'Built-in Microphone', 'g1'), device('opaque-2', 'Headset', 'g2')], 'audioinput');
+		const groups = new Map([
+			['opaque-1', 'g1'],
+			['opaque-2', 'g2'],
+		]);
+
+		expect(firefox.some((row) => row.id === 'default')).toBe(false);
+		expect(selectedDevice(firefox, 'default', groups)).toBe(firefox[0]);
+	});
+
+	it('still resolves `default` to the alias row when one is on offer, as on Chrome', () => {
+		const chrome = deviceMenuRows(
+			[device('default', 'Default - Built-in', 'g1'), device('built-in', 'Built-in', 'g1'), device('usb', 'Headset', 'g2')],
+			'audioinput',
+		);
+		const groups = new Map([
+			['default', 'g1'],
+			['built-in', 'g1'],
+			['usb', 'g2'],
+		]);
+
+		expect(selectedDevice(chrome, 'default', groups)?.id).toBe('default');
+	});
+
+	it('keeps returning nothing for a gone concrete id that is not the default alias', () => {
+		const firefox = deviceMenuRows([device('opaque-1', 'Built-in Microphone', 'g1'), device('opaque-2', 'Headset', 'g2')], 'audioinput');
+		const groups = new Map([
+			['opaque-1', 'g1'],
+			['opaque-2', 'g2'],
+		]);
+
+		expect(selectedDevice(firefox, 'gone', groups)).toBeUndefined();
+	});
 });
 
 describe('deviceMenuSelection', () => {

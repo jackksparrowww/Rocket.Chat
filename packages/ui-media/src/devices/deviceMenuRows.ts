@@ -19,7 +19,9 @@ export const selectedDevice = (rows: DeviceRow[], chosenId: string | undefined, 
 	if (!chosenId) {
 		return rows[0];
 	}
-	return rows.find((row) => isSameDevice(row.id, chosenId, groupIds));
+	const found = rows.find((row) => isSameDevice(row.id, chosenId, groupIds));
+	// `default` with no row to stand for is the browser's own default device, the first on offer.
+	return found ?? (chosenId === SYSTEM_DEFAULT_DEVICE_ID ? rows[0] : undefined);
 };
 
 /**
