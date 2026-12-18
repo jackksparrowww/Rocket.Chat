@@ -408,7 +408,8 @@ export class FederationMatrix extends ServiceClass implements IFederationMatrixS
 		}
 		const quoteMessage = await this.getQuoteMessage(message, matrixRoomId, matrixUserId, matrixDomain);
 		if (!quoteMessage) {
-			throw new Error('Failed to retrieve quote message');
+			this.logger.warn('Quoted message has no federation event ID, sending without reply relation');
+			return;
 		}
 		return {
 			replyToEventId: eventIdSchema.parse(quoteMessage.eventToReplyTo),
