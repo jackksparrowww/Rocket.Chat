@@ -1,9 +1,12 @@
-import type { IMessage, IRoom, ISubscription } from '@rocket.chat/core-typings';
+import type { IMessage, IRoom, ISubscription, IThreadMainMessage, IThreadMessage } from '@rocket.chat/core-typings';
 import { mockAppRoot } from '@rocket.chat/mock-providers';
+import { QueryClient } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
 
 import { createFakeMessage, createFakeRoom, createFakeSubscription, createFakeUser } from '../../../../tests/mocks/data';
 import { AutoTranslate } from '../../../lib/autotranslate';
+import { roomsQueryKeys } from '../../../lib/queryKeys';
+import type { ThreadMessagesInfiniteData } from '../../../lib/utils/threadMessageUtils';
 import { Messages } from '../../../stores';
 import { useTranslateAction } from './useTranslateAction';
 import { useViewOriginalTranslationAction } from './useViewOriginalTranslationAction';
@@ -17,7 +20,7 @@ const room = createFakeRoom({ t: 'c' });
 const subscription = createFakeSubscription({ autoTranslate: true, autoTranslateLanguage: 'pt' });
 const translateMessage = jest.fn();
 
-type TestMessage = IMessage & { autoTranslateShowInverse?: boolean };
+type TestMessage = IMessage & { autoTranslateShowInverse?: boolean; autoTranslateFetching?: boolean };
 
 const messageFrom = (overrides: Partial<TestMessage> = {}) =>
 	createFakeMessage({ _id: 'message-id', u: { _id: 'other-user-id', username: 'other' }, ...overrides }) as TestMessage;
@@ -25,7 +28,12 @@ const messageFrom = (overrides: Partial<TestMessage> = {}) =>
 const translated = (language: string) =>
 	({ translations: { [language]: 'texto' }, translationProvider: 'provider' }) as Partial<TestMessage>;
 
-const wrapperWith = ({ setting = true, permission = true, loggedIn = true } = {}) => {
+const wrapperWith = ({
+	setting = true,
+	permission = true,
+	loggedIn = true,
+	queryClient,
+}: { setting?: boolean; permission?: boolean; loggedIn?: boolean; queryClient?: QueryClient } = {}) => {
 	const root = mockAppRoot()
 		.withSetting('AutoTranslate_Enabled', setting)
 		.withEndpoint('POST', '/v1/autotranslate.translateMessage', translateMessage);
@@ -35,6 +43,9 @@ const wrapperWith = ({ setting = true, permission = true, loggedIn = true } = {}
 	if (loggedIn) {
 		root.withUser(user);
 	}
+	if (queryClient) {
+		root.withQueryClient(queryClient);
+	}
 	return root.build();
 };
 
@@ -43,6 +54,23 @@ const renderTranslate = (message: TestMessage, options: { room?: IRoom; subscrip
 
 const renderViewOriginal = (message: TestMessage, options: { room?: IRoom; subscription?: ISubscription } = {}, wrapper = wrapperWith()) =>
 	renderHook(() => useViewOriginalTranslationAction(message, { room, subscription, ...options }), { wrapper }).result.current;
+
+const seedThreadReplyCache = (queryClient: QueryClient, message: TestMessage): void => {
+	queryClient.setQueryData<ThreadMessagesInfiniteData>(threadMessagesKey(), {
+		pages: [{ items: [message as IThreadMessage], itemCount: 1 }],
+		pageParams: [0],
+	});
+};
+
+const seedThreadMainMessageCache = (queryClient: QueryClient, message: TestMessage): void => {
+	queryClient.setQueryData<IThreadMainMessage>(roomsQueryKeys.threadMainMessage(room._id, message._id), message as IThreadMainMessage);
+};
+
+const THREAD_MAIN_ID = 'thread-main-id';
+const threadMessagesKey = () => roomsQueryKeys.threadMessages(room._id, THREAD_MAIN_ID);
+
+const replyInCache = (overrides: Partial<TestMessage> = {}): TestMessage =>
+	messageFrom({ tmid: THREAD_MAIN_ID, rid: room._id, ...overrides });
 
 describe('message translation actions', () => {
 	beforeEach(() => {
@@ -132,6 +160,63 @@ describe('message translation actions', () => {
 			expect(translateMessage).not.toHaveBeenCalled();
 			expect(Messages.state.get('message-id')).not.toHaveProperty('autoTranslateShowInverse');
 		});
+
+		describe('thread reply (not stored, served from React Query)', () => {
+			it('should toggle the autoTranslateShowInverse flag on the thread messages cache, not only the legacy store', () => {
+				const message = replyInCache({ ...translated('pt'), autoTranslateShowInverse: true });
+				const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+				seedThreadReplyCache(queryClient, message);
+
+				renderTranslate(message, {}, wrapperWith({ queryClient }))?.action(undefined as never);
+
+				expect(translateMessage).not.toHaveBeenCalled();
+				expect(Messages.state.get('message-id')).toBeUndefined();
+
+				const data = queryClient.getQueryData<ThreadMessagesInfiniteData>(threadMessagesKey());
+				expect(data?.pages[0].items[0]).not.toHaveProperty('autoTranslateShowInverse');
+			});
+
+			it('should request a translation and set the fetching + inverse flags on the thread messages cache for an untranslated reply', async () => {
+				const message = replyInCache();
+				const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+				seedThreadReplyCache(queryClient, message);
+
+				renderTranslate(message, {}, wrapperWith({ queryClient }))?.action(undefined as never);
+
+				await waitFor(() => expect(translateMessage).toHaveBeenCalledWith({ messageId: 'message-id', targetLanguage: 'pt' }));
+
+				const data = queryClient.getQueryData<ThreadMessagesInfiniteData>(threadMessagesKey());
+				expect(data?.pages[0].items[0]).toMatchObject({ autoTranslateFetching: true, autoTranslateShowInverse: true });
+			});
+
+			it('should leave the other thread messages alone when toggling a reply', () => {
+				const message = replyInCache({ ...translated('pt'), autoTranslateShowInverse: true });
+				const otherMessage = replyInCache({ _id: 'other-thread-reply', ...translated('pt'), autoTranslateShowInverse: true });
+				const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+				queryClient.setQueryData<ThreadMessagesInfiniteData>(threadMessagesKey(), {
+					pages: [{ items: [otherMessage as IThreadMessage, message as IThreadMessage], itemCount: 2 }],
+					pageParams: [0],
+				});
+
+				renderTranslate(message, {}, wrapperWith({ queryClient }))?.action(undefined as never);
+
+				const data = queryClient.getQueryData<ThreadMessagesInfiniteData>(threadMessagesKey());
+				const other = data?.pages[0].items.find((m) => m._id === 'other-thread-reply');
+				expect(other).toHaveProperty('autoTranslateShowInverse', true);
+			});
+
+			it('should not touch the thread main message cache for a reply', () => {
+				const message = replyInCache({ ...translated('pt'), autoTranslateShowInverse: true });
+				const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+				seedThreadReplyCache(queryClient, message);
+				seedThreadMainMessageCache(queryClient, messageFrom({ _id: THREAD_MAIN_ID }));
+
+				renderTranslate(message, {}, wrapperWith({ queryClient }))?.action(undefined as never);
+
+				const mainMessage = queryClient.getQueryData<IThreadMainMessage>(roomsQueryKeys.threadMainMessage(room._id, THREAD_MAIN_ID));
+				expect(mainMessage).not.toHaveProperty('autoTranslateShowInverse');
+			});
+		});
 	});
 
 	describe('useViewOriginalTranslationAction', () => {
@@ -182,6 +267,47 @@ describe('message translation actions', () => {
 
 			expect(translateMessage).not.toHaveBeenCalled();
 			expect(Messages.state.get('message-id')).toMatchObject({ autoTranslateShowInverse: true });
+		});
+
+		describe('thread reply (not stored, served from React Query)', () => {
+			it('should set the autoTranslateShowInverse flag on the thread messages cache, not only the legacy store', () => {
+				const message = replyInCache(translated('pt'));
+				const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+				seedThreadReplyCache(queryClient, message);
+
+				renderViewOriginal(message, {}, wrapperWith({ queryClient }))?.action(undefined as never);
+
+				expect(translateMessage).not.toHaveBeenCalled();
+				expect(Messages.state.get('message-id')).toBeUndefined();
+
+				const data = queryClient.getQueryData<ThreadMessagesInfiniteData>(threadMessagesKey());
+				expect(data?.pages[0].items[0]).toMatchObject({ autoTranslateShowInverse: true });
+			});
+		});
+
+		describe('thread main message (not stored, served from React Query)', () => {
+			it('should set the autoTranslateShowInverse flag on the thread main message cache', () => {
+				const message = messageFrom({ rid: room._id, ...translated('pt') });
+				const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+				seedThreadMainMessageCache(queryClient, message);
+
+				renderViewOriginal(message, {}, wrapperWith({ queryClient }))?.action(undefined as never);
+
+				expect(translateMessage).not.toHaveBeenCalled();
+				expect(Messages.state.get('message-id')).toBeUndefined();
+
+				const mainMessage = queryClient.getQueryData<IThreadMainMessage>(roomsQueryKeys.threadMainMessage(room._id, message._id));
+				expect(mainMessage).toMatchObject({ autoTranslateShowInverse: true });
+			});
+
+			it('should not seed a thread main message cache entry when the message is not part of a thread cache', () => {
+				const message = messageFrom({ rid: room._id, ...translated('pt') });
+				const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+				renderViewOriginal(message, {}, wrapperWith({ queryClient }))?.action(undefined as never);
+
+				expect(queryClient.getQueryData(roomsQueryKeys.threadMainMessage(room._id, message._id))).toBeUndefined();
+			});
 		});
 	});
 });

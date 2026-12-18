@@ -5,8 +5,8 @@ import { useMemo } from 'react';
 import { AutoTranslate } from '../../../lib/autotranslate';
 import type { MessageActionConfig } from '../../../lib/MessageAction';
 import { roomCoordinator } from '../../../lib/rooms/roomCoordinator';
-import { Messages } from '../../../stores';
 import { hasTranslationLanguageInAttachments, hasTranslationLanguageInMessage } from '../../../views/room/MessageList/lib/autoTranslate';
+import { useAutoTranslateMessageUpdate } from './useAutoTranslateMessageUpdate';
 
 export const useViewOriginalTranslationAction = (
 	message: IMessage & { autoTranslateShowInverse?: boolean },
@@ -26,7 +26,7 @@ export const useViewOriginalTranslationAction = (
 		[message, language],
 	);
 
-	const updateMessages = Messages.useStore((state) => state.update);
+	const updateMessage = useAutoTranslateMessageUpdate();
 
 	if (!autoTranslateEnabled || !canAutoTranslate || !user) {
 		return null;
@@ -50,15 +50,12 @@ export const useViewOriginalTranslationAction = (
 		action() {
 			if (!hasTranslations) {
 				AutoTranslate.messageIdsToWait[message._id] = true;
-				updateMessages(
-					(record) => record._id === message._id,
-					(record) => ({ ...record, autoTranslateFetching: true }),
-				);
+				updateMessage(message, (record) => ({ ...record, autoTranslateFetching: true }));
 				void translateMessage({ messageId: message._id, targetLanguage: language });
 			}
 
-			updateMessages(
-				(record) => record._id === message._id,
+			updateMessage(
+				message,
 				'autoTranslateShowInverse' in message
 					? ({ autoTranslateShowInverse: _, ...record }) => record
 					: (record) => ({ ...record, autoTranslateShowInverse: true }),
