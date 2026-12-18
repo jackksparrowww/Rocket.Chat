@@ -4,6 +4,7 @@ export const availabilityErrors = {
 	NOT_CONFIGURED: 'video-conf-provider-not-configured',
 	NOT_ACTIVE: 'no-active-video-conf-provider',
 	NO_APP: 'no-videoconf-provider-app',
+	NOT_AVAILABLE_FOR_LIVECHAT: 'video-conf-provider-not-available-for-livechat',
 };
 
 /** The server slices the joinable payload to this, so a busy channel does not send a roster to draw two. */
