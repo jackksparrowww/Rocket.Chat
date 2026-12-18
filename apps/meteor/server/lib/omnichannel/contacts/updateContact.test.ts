@@ -94,4 +94,33 @@ describe('updateContact', () => {
 		expect(modelsMock.LivechatContacts.patchContact.getCall(0).args[1]).to.be.deep.contain({ unset: { contactManager: '' } });
 		expect(updatedContact).to.be.deep.equal({ _id: 'contactId' });
 	});
+
+	it('should not store blank email/phone entries when the input contains empty string tokens', async () => {
+		modelsMock.LivechatContacts.findOneEnabledById.resolves({ _id: 'contactId' });
+		modelsMock.LivechatContacts.patchContact.resolves({ _id: 'contactId' } as any);
+
+		await updateContact({ contactId: 'contactId', emails: [''], phones: [''] });
+
+		expect(modelsMock.LivechatContacts.patchContact.getCall(0).args[1]).to.deep.contain({
+			set: { emails: [], phones: [] },
+		});
+	});
+
+	it('should trim each identifier and drop the empty ones when updating emails and phones', async () => {
+		modelsMock.LivechatContacts.findOneEnabledById.resolves({ _id: 'contactId' });
+		modelsMock.LivechatContacts.patchContact.resolves({ _id: 'contactId', name: 'John Doe' } as any);
+
+		await updateContact({
+			contactId: 'contactId',
+			emails: ['  john@x.com  ', '   ', 'bob@x.com'],
+			phones: [' +5511 ', ''],
+		});
+
+		expect(modelsMock.LivechatContacts.patchContact.getCall(0).args[1]).to.deep.contain({
+			set: {
+				emails: [{ address: 'john@x.com' }, { address: 'bob@x.com' }],
+				phones: [{ phoneNumber: '+5511' }],
+			},
+		});
+	});
 });

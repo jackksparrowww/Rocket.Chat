@@ -263,6 +263,33 @@ describe('CsvImporter', () => {
 			});
 			expect(updateRecord.calledWithExactly({ 'count.contacts': 1 })).to.be.true;
 		});
+
+		it('should not create blank email/phone entries for contacts with empty cells', async () => {
+			await runImport([
+				{
+					name: 'contacts.csv',
+					content: 'name,emails,phones\nJohn,,\nJane Doe,jane@example.com; , ;\nBob, a@b.com , +5511 ',
+				},
+			]);
+
+			expect(converter.addContact.callCount).to.equal(3);
+
+			expect(converter.addContact.getCall(0).args[0]).to.deep.include({
+				name: 'John',
+				emails: [],
+				phones: [],
+			});
+			expect(converter.addContact.getCall(1).args[0]).to.deep.include({
+				name: 'Jane Doe',
+				emails: ['jane@example.com'],
+				phones: [],
+			});
+			expect(converter.addContact.getCall(2).args[0]).to.deep.include({
+				name: 'Bob',
+				emails: ['a@b.com'],
+				phones: ['+5511'],
+			});
+		});
 	});
 
 	describe('message parsing', () => {

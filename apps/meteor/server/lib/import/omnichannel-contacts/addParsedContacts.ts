@@ -26,8 +26,14 @@ export async function addParsedContacts(this: ImportDataConverter, parsedContact
 
 		await this.addContact({
 			importIds: [id],
-			emails: emails.split(';'),
-			phones: phones.split(';'),
+			emails: emails
+				.split(';')
+				.map((v) => v.trim())
+				.filter(Boolean),
+			phones: phones
+				.split(';')
+				.map((v) => v.trim())
+				.filter(Boolean),
 			name,
 			contactManager,
 			customFields,
