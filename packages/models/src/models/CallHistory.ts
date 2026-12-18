@@ -44,6 +44,9 @@ export class CallHistoryRaw extends BaseRaw<CallHistoryItem> implements ICallHis
 					contactUsername: username,
 					...(name && { contactName: name }),
 				},
+				// An empty name means the display name was cleared, so the denormalized copy must be removed too —
+				// leaving it set would keep the former name on display and searchable forever.
+				...(name === '' && { $unset: { contactName: '' } }),
 			},
 		);
 	}

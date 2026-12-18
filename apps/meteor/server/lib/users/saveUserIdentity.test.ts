@@ -10,7 +10,13 @@ const stubs = {
 	updateUsernameAndMessageOfMentionByIdAndOldUsername: sinon.stub(),
 	updateUsernameOfEditByUserId: sinon.stub(),
 	updateAllUsernamesByUserId: sinon.stub(),
+	findByMention: sinon.stub().returns([]),
 	updateDirectNameAndFnameByName: sinon.stub(),
+	setUserUsernameByUserId: sinon.stub(),
+	replaceUsername: sinon.stub(),
+	replaceMutedUsername: sinon.stub(),
+	replaceUsernameOfUserByUserId: sinon.stub(),
+	replaceUsernameOfAgentByUserId: sinon.stub(),
 	updateUserReferences: sinon.stub(),
 	updateHistoryReferences: sinon.stub(),
 	setUsername: sinon.stub(),
@@ -71,10 +77,18 @@ describe('Users - saveUserIdentity', () => {
 			updateUsernameAndMessageOfMentionByIdAndOldUsername: stubs.updateUsernameAndMessageOfMentionByIdAndOldUsername,
 			updateUsernameOfEditByUserId: stubs.updateUsernameOfEditByUserId,
 			updateAllUsernamesByUserId: stubs.updateAllUsernamesByUserId,
+			findByMention: stubs.findByMention,
 		});
 		mockModel('Subscriptions', {
 			updateDirectNameAndFnameByName: stubs.updateDirectNameAndFnameByName,
+			setUserUsernameByUserId: stubs.setUserUsernameByUserId,
 		});
+		mockModel('Rooms', {
+			replaceUsername: stubs.replaceUsername,
+			replaceMutedUsername: stubs.replaceMutedUsername,
+			replaceUsernameOfUserByUserId: stubs.replaceUsernameOfUserByUserId,
+		});
+		mockModel('LivechatDepartmentAgents', { replaceUsernameOfAgentByUserId: stubs.replaceUsernameOfAgentByUserId });
 		mockModel('VideoConference', { updateUserReferences: stubs.updateUserReferences });
 		mockModel('CallHistory', { updateUserReferences: stubs.updateHistoryReferences });
 		mockModel('Integrations', { updateUsername: stubs.updateIntegrationsUsername });
@@ -83,6 +97,8 @@ describe('Users - saveUserIdentity', () => {
 	beforeEach(() => {
 		// Reset stubs before each test
 		Object.values(stubs).forEach((stub) => stub.reset());
+		// `findByMention` has to keep returning an empty cursor for the username-rename pipeline.
+		stubs.findByMention.returns([]);
 	});
 
 	it('should return false if _id is not provided', async () => {
@@ -148,6 +164,74 @@ describe('Users - saveUserIdentity', () => {
 		expect(stubs.updateUserReferences.called).to.be.true;
 		expect(stubs.updateHistoryReferences.called).to.be.true;
 		expect(result).to.be.true;
+	});
+
+	// A name-only save (the payload the standard profile UI produces) used to forward the literal string
+	// `'undefined'` as the username to CallHistory/VideoConference, corrupting `contactUsername` and the
+	// video-conference `users.$.username`. The previous username must be preserved instead.
+	it('forwards the previous username to CallHistory/VideoConference on a name-only update', async () => {
+		stubs.findOneUserById.returns({ _id: 'valid_id', name: 'Old Name', username: 'oldUsername' });
+		stubs.setRealName.returns(true);
+		await saveUserIdentity({ _id: 'valid_id', name: 'New Name' });
+
+		expect(stubs.updateHistoryReferences.calledOnceWith('valid_id', 'oldUsername', 'New Name')).to.be.true;
+		expect(stubs.updateUserReferences.calledOnceWith('valid_id', 'oldUsername', 'New Name')).to.be.true;
+		expect(stubs.updateHistoryReferences.firstCall.args[1]).to.not.equal('undefined');
+		expect(stubs.updateUserReferences.firstCall.args[1]).to.not.equal('undefined');
+	});
+
+	// A username-only save used to forward the literal string `'undefined'` as the name, corrupting
+	// `contactName` and the video-conference `users.$.name`. The previous name must be preserved instead.
+	it('forwards the previous name to CallHistory/VideoConference on a username-only update', async () => {
+		stubs.findOneUserById.returns({ _id: 'valid_id', name: 'Old Name', username: 'oldUsername' });
+		stubs.validateName.returns(true);
+		stubs.setUsername.returns(true);
+		stubs.updateIntegrationsUsername.resolves({ matchedCount: 0, modifiedCount: 0 });
+		(stubs.FileUpload as any).getStore = sinon.stub().returns({
+			model: {
+				findOneByName: sinon.stub().resolves(null),
+				deleteFile: sinon.stub().resolves(),
+				updateFileNameById: sinon.stub().resolves(),
+			},
+		});
+		await saveUserIdentity({ _id: 'valid_id', username: 'newUsername' });
+
+		expect(stubs.updateHistoryReferences.calledOnceWith('valid_id', 'newUsername', 'Old Name')).to.be.true;
+		expect(stubs.updateUserReferences.calledOnceWith('valid_id', 'newUsername', 'Old Name')).to.be.true;
+		expect(stubs.updateHistoryReferences.firstCall.args[2]).to.not.equal('undefined');
+		expect(stubs.updateUserReferences.firstCall.args[2]).to.not.equal('undefined');
+	});
+
+	// Clearing the display name is a supported operation (`setRealName` `$unset`s `Users.name`); the
+	// denormalized copy must be cleared too. The call site must forward the empty string (so the model can
+	// `$unset` `contactName`), not fall back to the stale previous name.
+	it('forwards an empty name (not the stale previous name) when the name is cleared', async () => {
+		stubs.findOneUserById.returns({ _id: 'valid_id', name: 'Old Name', username: 'oldUsername' });
+		stubs.setRealName.returns(true);
+		await saveUserIdentity({ _id: 'valid_id', name: '', username: 'oldUsername' });
+
+		expect(stubs.updateHistoryReferences.calledOnceWith('valid_id', 'oldUsername', '')).to.be.true;
+		expect(stubs.updateUserReferences.calledOnceWith('valid_id', 'oldUsername', '')).to.be.true;
+		expect(stubs.updateHistoryReferences.firstCall.args[2]).to.not.equal('Old Name');
+	});
+
+	it('forwards both new values when name and username are both provided', async () => {
+		stubs.findOneUserById.returns({ _id: 'valid_id', name: 'Old Name', username: 'oldUsername' });
+		stubs.validateName.returns(true);
+		stubs.setUsername.returns(true);
+		stubs.setRealName.returns(true);
+		stubs.updateIntegrationsUsername.resolves({ matchedCount: 0, modifiedCount: 0 });
+		(stubs.FileUpload as any).getStore = sinon.stub().returns({
+			model: {
+				findOneByName: sinon.stub().resolves(null),
+				deleteFile: sinon.stub().resolves(),
+				updateFileNameById: sinon.stub().resolves(),
+			},
+		});
+		await saveUserIdentity({ _id: 'valid_id', name: 'New Name', username: 'newUsername' });
+
+		expect(stubs.updateHistoryReferences.calledOnceWith('valid_id', 'newUsername', 'New Name')).to.be.true;
+		expect(stubs.updateUserReferences.calledOnceWith('valid_id', 'newUsername', 'New Name')).to.be.true;
 	});
 
 	it('rewrites outgoing webhooks on the old @username within the rename, before the background reference updates', async () => {
