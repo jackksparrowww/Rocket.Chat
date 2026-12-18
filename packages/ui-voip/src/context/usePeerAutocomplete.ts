@@ -1,12 +1,14 @@
 import { useDebouncedValue } from '@rocket.chat/fuselage-hooks';
-import { useUserPresence } from '@rocket.chat/ui-contexts';
+import { useSetting, useUserPresence, useUser } from '@rocket.chat/ui-contexts';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 
 import type { PeerAutocompleteOptions } from '../components';
+import { getExtensionFromInstanceContact } from '../providers/useMediaSession';
 import { mediaCallQueryKeys } from '../utils/queryKeys';
 import type { PeerInfo } from './definitions';
 import { useMediaCallInstance } from './MediaCallInstanceContext';
+import { useInstanceSnapshot } from './useInstanceSnapshot';
 
 const PREFIX_FIRST_OPTION = 'rcx-first-option-';
 
@@ -18,14 +20,59 @@ const getFirstOption = (filter: string): PeerAutocompleteOptions => {
 	return { value: `${PREFIX_FIRST_OPTION}${filter}`, label: filter, avatarUrl: '' };
 };
 
+const arePeerIdentityEqual = (
+	a: { callId: string; peerUsername: string | undefined; peerExtension: string | undefined } | null,
+	b: { callId: string; peerUsername: string | undefined; peerExtension: string | undefined } | null,
+): boolean => {
+	if (a === b) {
+		return true;
+	}
+	if (!a || !b) {
+		return false;
+	}
+	return a.callId === b.callId && a.peerUsername === b.peerUsername && a.peerExtension === b.peerExtension;
+};
+
+/**
+ * Builds a stable string token that captures every input `getAutocompleteOptions` depends on
+ * beyond the filter itself: the current user, the `forceSIPRouting` setting, and the current
+ * call's peer identity (call id, username, extension). The token is used as part of the React
+ * Query key so option sets computed for one call's peer are never served for a different call
+ * on the same per-user session.
+ */
+const usePeerAutocompleteContext = (): string => {
+	const { instance } = useMediaCallInstance();
+	const user = useUser();
+	const forceSIPRouting = useSetting('VoIP_TeamCollab_SIP_Integration_For_Internal_Calls');
+
+	const peerIdentity = useInstanceSnapshot(
+		instance,
+		(inst) => {
+			const state = inst?.getState();
+			if (!state?.confirmed) {
+				return null;
+			}
+			const { contact } = state.remoteParticipant;
+			const peerUsername = contact && 'username' in contact ? contact.username : undefined;
+			const peerExtension = contact ? getExtensionFromInstanceContact(contact) : undefined;
+			return { callId: state.callId, peerUsername, peerExtension };
+		},
+		arePeerIdentityEqual,
+	);
+
+	return JSON.stringify({ username: user?.username, forceSIPRouting, peer: peerIdentity });
+};
+
 export const usePeerAutocomplete = (onSelectPeer: (peerInfo: PeerInfo) => void, peerInfo: PeerInfo | undefined) => {
 	const { getAutocompleteOptions } = useMediaCallInstance();
 	const [filter, setFilter] = useState('');
 
 	const debouncedFilter = useDebouncedValue(filter, 400);
 
+	const context = usePeerAutocompleteContext();
+
 	const { data: options } = useQuery({
-		queryKey: mediaCallQueryKeys.peerAutocomplete(debouncedFilter),
+		queryKey: mediaCallQueryKeys.peerAutocomplete(context, debouncedFilter),
 		queryFn: async () => {
 			const options = await getAutocompleteOptions(debouncedFilter);
 
