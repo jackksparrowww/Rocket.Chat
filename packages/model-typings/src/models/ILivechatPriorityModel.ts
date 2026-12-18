@@ -10,4 +10,5 @@ export interface ILivechatPriorityModel extends IBaseModel<ILivechatPriority> {
 	canResetPriorities(): Promise<boolean>;
 	resetPriorities(ids: ILivechatPriority['_id'][]): Promise<void>;
 	updatePriority(_id: string, reset: boolean, name?: string): Promise<null | WithId<ILivechatPriority>>;
+	upsertDefaults(defaults: Omit<ILivechatPriority, '_id' | '_updatedAt'>[]): Promise<void>;
 }

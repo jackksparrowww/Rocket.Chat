@@ -31,9 +31,5 @@ const defaultPriorities: Omit<ILivechatPriority, '_id' | '_updatedAt'>[] = [
 ];
 
 export const createDefaultPriorities = async (): Promise<void> => {
-	const priorities = await LivechatPriority.estimatedDocumentCount();
-
-	if (!priorities) {
-		await LivechatPriority.insertMany(defaultPriorities);
-	}
+	await LivechatPriority.upsertDefaults(defaultPriorities);
 };
