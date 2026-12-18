@@ -108,6 +108,13 @@ export class VideoConfService extends ServiceClassInternal implements IVideoConf
 			}
 
 			if (type === 'livechat') {
+				// An embedded provider (e.g. the built-in LiveKit one) renders the call inside Rocket.Chat and hands
+				// the visitor no URL to open, so a livechat room — whose only join path is a URL the widget opens —
+				// cannot run a call with it. Refusing here, before any record is created, leaves nothing dangling and
+				// lets `diagnoseProvider` surface a real message for the failure.
+				if (this.isEmbeddedProvider(providerName)) {
+					throw new Error(availabilityErrors.NOT_AVAILABLE_FOR_LIVECHAT);
+				}
 				return this.startLivechat(providerName, user, rid);
 			}
 
@@ -416,10 +423,18 @@ export class VideoConfService extends ServiceClassInternal implements IVideoConf
 
 	public async diagnoseProvider(uid: string, rid: string, providerName?: string): Promise<string | undefined> {
 		try {
+			const name = providerName ?? (await this.getValidatedProvider());
 			if (providerName) {
-				await this.validateProvider(providerName);
-			} else {
-				await this.getValidatedProvider();
+				await this.validateProvider(name);
+			}
+			// `validateProvider` short-circuits for embedded providers, so without this check an embedded
+			// provider serving a livechat room would diagnose as healthy and the endpoint would report a
+			// generic failure with no explanation. This mirrors the refusal `create` makes for the same case.
+			if (this.isEmbeddedProvider(name)) {
+				const room = await Rooms.findOneById<Pick<IRoom, 't'>>(rid, { projection: { t: 1 } });
+				if (room?.t === 'l') {
+					throw new Error(availabilityErrors.NOT_AVAILABLE_FOR_LIVECHAT);
+				}
 			}
 		} catch (error: unknown) {
 			if (error instanceof Error) {
@@ -1021,7 +1036,10 @@ export class VideoConfService extends ServiceClassInternal implements IVideoConf
 
 		// Livechat conferences do not use discussions
 
-		const joinUrl = await this.getUrl(call);
+		// An embedded call has no URL to hand off (and `create` refuses embedded providers for livechat
+		// already); this guard keeps the apps-engine provider manager out of reach for any caller, passing
+		// an empty URL just as `joinCall` does for embedded providers.
+		const joinUrl = this.isEmbeddedProvider(providerName) ? '' : await this.getUrl(call);
 		const messageId = await this.createLivechatMessage(call, user, joinUrl);
 		call.messages.started = messageId;
 		await VideoConferenceModel.setMessageById(callId, 'started', messageId);
